@@ -53,6 +53,26 @@ there is no account, cloud sync, or internet permission required.
    Copy it to the phone and open it to install (you may need to allow installing
    from unknown sources for the file manager).
 
+   The Android package ID is `io.github.fluffydevam.pesotrack`. Release builds
+   are signed with a local release keystore configured through the git-ignored
+   `android/key.properties` file (see below).
+
+## Release signing
+
+`android/app/build.gradle.kts` reads the release signing settings from
+`android/key.properties`, which is local-only and must never be committed:
+
+```properties
+storePassword=<your store password>
+keyPassword=<your key password>
+keyAlias=pesotrack
+storeFile=C:/path/to/pesotrack-release.jks
+```
+
+The keystore itself also lives outside this repository. Back up both the
+keystore and its passwords: every future update to
+`io.github.fluffydevam.pesotrack` must be signed with the same key.
+
 ## Development
 
 ```powershell
