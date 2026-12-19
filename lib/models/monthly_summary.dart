@@ -24,6 +24,34 @@ class MonthlySummary {
   int get hashCode => Object.hash(incomeCentavos, expenseCentavos);
 }
 
+/// Activity recorded on one calendar day.
+class DayActivity {
+  const DayActivity({
+    required this.transactionCount,
+    required this.expenseCentavos,
+    required this.incomeCentavos,
+  });
+
+  final int transactionCount;
+  final int expenseCentavos;
+  final int incomeCentavos;
+
+  bool get hasActivity => transactionCount > 0;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is DayActivity &&
+        other.transactionCount == transactionCount &&
+        other.expenseCentavos == expenseCentavos &&
+        other.incomeCentavos == incomeCentavos;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(transactionCount, expenseCentavos, incomeCentavos);
+}
+
 /// How much was spent in one category during a month.
 class CategorySpending {
   const CategorySpending({

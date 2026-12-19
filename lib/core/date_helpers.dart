@@ -1,6 +1,7 @@
 import 'package:intl/intl.dart';
 
 final DateFormat _monthYearFormat = DateFormat('MMMM yyyy');
+final DateFormat _monthDayLongFormat = DateFormat('MMMM d');
 final DateFormat _fullDateFormat = DateFormat('MMMM d, y');
 final DateFormat _monthDayFormat = DateFormat('MMM d');
 final DateFormat _monthDayYearFormat = DateFormat('MMM d, y');
@@ -33,6 +34,13 @@ String formatMonthYear(DateTime month) => _monthYearFormat.format(month);
 
 /// Example: `December 18, 2026`.
 String formatFullDate(DateTime date) => _fullDateFormat.format(date);
+
+/// Example: `December 18`.
+String formatMonthDay(DateTime date) => _monthDayLongFormat.format(date);
+
+/// Example: `Friday, Dec 18, 2026`.
+String formatWeekdayDate(DateTime date) =>
+    _weekdayMonthDayYearFormat.format(date);
 
 /// Short date such as `Dec 18`, including the year when it differs from
 /// [today]'s year.

@@ -9,22 +9,31 @@ import '../state/expense_scope.dart';
 import '../widgets/delete_feedback.dart';
 
 /// Pushes the add/edit form. When [transaction] is provided the form edits
-/// that record; otherwise it creates a new one.
+/// that record; otherwise it creates a new one, optionally pre-dated to
+/// [initialDate] (for example, when adding a transaction for a calendar day).
 Future<void> openTransactionForm(
   BuildContext context, {
   TransactionRecord? transaction,
+  DateTime? initialDate,
 }) {
   return Navigator.of(context).push<void>(
     MaterialPageRoute<void>(
-      builder: (_) => TransactionFormScreen(transaction: transaction),
+      builder: (_) => TransactionFormScreen(
+        transaction: transaction,
+        initialDate: initialDate,
+      ),
     ),
   );
 }
 
 class TransactionFormScreen extends StatefulWidget {
-  const TransactionFormScreen({super.key, this.transaction});
+  const TransactionFormScreen({super.key, this.transaction, this.initialDate});
 
   final TransactionRecord? transaction;
+
+  /// Date used for a new transaction when one is being added. Ignored when
+  /// [transaction] is set, since the existing record's date wins.
+  final DateTime? initialDate;
 
   @override
   State<TransactionFormScreen> createState() => _TransactionFormScreenState();
@@ -72,7 +81,8 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     _initialized = true;
     final controller = ExpenseScope.read(context);
     _today = controller.today;
-    _date = dateOnly(widget.transaction?.date ?? _today);
+    final requested = widget.transaction?.date ?? widget.initialDate ?? _today;
+    _date = dateOnly(requested.isAfter(_today) ? _today : requested);
     _dateController.text = formatFullDate(_date);
   }
 

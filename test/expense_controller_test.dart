@@ -1,5 +1,6 @@
 import 'package:flutter_application_1/data/transaction_repository.dart';
 import 'package:flutter_application_1/models/app_settings.dart';
+import 'package:flutter_application_1/models/monthly_summary.dart';
 import 'package:flutter_application_1/models/transaction_category.dart';
 import 'package:flutter_application_1/state/expense_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -309,6 +310,71 @@ void main() {
         expect(novemberSummary.incomeCentavos, 0);
         expect(novemberSummary.expenseCentavos, 70000);
         expect(novemberSummary.balanceCentavos, -70000);
+      },
+    );
+
+    test(
+      'dailyActivityForMonth groups counts, expenses, and income by day',
+      () {
+        final decemberActivity = controller.dailyActivityForMonth(december);
+
+        expect(decemberActivity, {
+          DateTime(2026, 12, 18): const DayActivity(
+            transactionCount: 2,
+            expenseCentavos: 40000,
+            incomeCentavos: 0,
+          ),
+          DateTime(2026, 12, 15): const DayActivity(
+            transactionCount: 1,
+            expenseCentavos: 0,
+            incomeCentavos: 500000,
+          ),
+          DateTime(2026, 12, 10): const DayActivity(
+            transactionCount: 1,
+            expenseCentavos: 5000,
+            incomeCentavos: 0,
+          ),
+          DateTime(2026, 12, 5): const DayActivity(
+            transactionCount: 1,
+            expenseCentavos: 5000,
+            incomeCentavos: 0,
+          ),
+        });
+        expect(decemberActivity[DateTime(2026, 12, 18)]!.hasActivity, isTrue);
+
+        expect(controller.dailyActivityForMonth(november), {
+          DateTime(2026, 11, 20): const DayActivity(
+            transactionCount: 1,
+            expenseCentavos: 70000,
+            incomeCentavos: 0,
+          ),
+        });
+        expect(controller.dailyActivityForMonth(DateTime(2027, 1)), isEmpty);
+      },
+    );
+
+    test(
+      'dailyActivityForMonth combines expenses and income on the same day',
+      () async {
+        await controller.addTransaction(
+          makeTransaction(
+            id: 'dec-extra-income',
+            type: TransactionType.income,
+            amountCentavos: 25000,
+            categoryId: 'income_freelance',
+            date: DateTime(2026, 12, 18, 22),
+            createdAt: DateTime(2026, 12, 18, 22),
+          ),
+        );
+
+        expect(
+          controller.dailyActivityForMonth(december)[DateTime(2026, 12, 18)],
+          const DayActivity(
+            transactionCount: 3,
+            expenseCentavos: 40000,
+            incomeCentavos: 25000,
+          ),
+        );
       },
     );
 

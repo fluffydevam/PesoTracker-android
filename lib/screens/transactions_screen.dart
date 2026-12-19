@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/date_helpers.dart';
 import '../core/money.dart';
+import '../models/monthly_summary.dart';
 import '../models/transaction_category.dart';
 import '../models/transaction_record.dart';
 import '../state/expense_controller.dart';
@@ -12,6 +13,7 @@ import '../widgets/delete_feedback.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/month_selector.dart';
 import '../widgets/page_header.dart';
+import '../widgets/transaction_calendar.dart';
 import '../widgets/transaction_tile.dart';
 import 'transaction_form_screen.dart';
 
@@ -40,11 +42,34 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
   final TextEditingController _searchController = TextEditingController();
   final Set<String> _removingIds = <String>{};
   _TypeFilter _filter = _TypeFilter.all;
+  DateTime? _selectedDay;
+
+  @override
+  void didUpdateWidget(covariant TransactionsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!isSameMonth(oldWidget.selectedMonth, widget.selectedMonth)) {
+      _selectedDay = null;
+    }
+  }
 
   @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _selectDay(DateTime day) {
+    FocusScope.of(context).unfocus();
+    final current = _selectedDay;
+    setState(() {
+      _selectedDay = current != null && isSameDay(current, day)
+          ? null
+          : dateOnly(day);
+    });
+  }
+
+  void _clearSelectedDay() {
+    setState(() => _selectedDay = null);
   }
 
   void _clearSearch() {
@@ -126,7 +151,20 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
     final controller = ExpenseScope.of(context);
 
     final allForMonth = controller.transactionsForMonth(widget.selectedMonth);
-    final visible = _applyFilters(allForMonth);
+    final remainingForMonth = allForMonth
+        .where((transaction) => !_removingIds.contains(transaction.id))
+        .toList();
+    final activityByDay = controller.dailyActivityForMonth(
+      widget.selectedMonth,
+    );
+    final selectedDay = _selectedDay;
+    final dayActivity = selectedDay == null ? null : activityByDay[selectedDay];
+    final dayTransactions = selectedDay == null
+        ? remainingForMonth
+        : remainingForMonth
+              .where((transaction) => isSameDay(transaction.date, selectedDay))
+              .toList();
+    final visible = _applyFilters(dayTransactions);
     final groups = _groupByDay(visible);
 
     return SingleChildScrollView(
@@ -144,6 +182,22 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                 onPrevious: widget.onPreviousMonth,
                 onNext: widget.onNextMonth,
               ),
+              const SizedBox(height: 12),
+              TransactionCalendar(
+                month: widget.selectedMonth,
+                today: controller.today,
+                selectedDay: selectedDay,
+                activityByDay: activityByDay,
+                onDaySelected: _selectDay,
+              ),
+              if (selectedDay != null) ...[
+                const SizedBox(height: 12),
+                _buildSelectedDaySummary(
+                  context,
+                  day: selectedDay,
+                  activity: dayActivity,
+                ),
+              ],
               const SizedBox(height: 14),
               TextField(
                 key: const Key('transactions-search-field'),
@@ -173,7 +227,17 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                 ],
               ),
               const SizedBox(height: 18),
-              if (allForMonth.isEmpty)
+              if (selectedDay != null && dayTransactions.isEmpty)
+                EmptyState(
+                  key: const Key('empty-day-state'),
+                  icon: Icons.event_note_rounded,
+                  title: 'No transactions on ${formatMonthDay(selectedDay)}',
+                  message: 'Nothing was recorded for this day.',
+                  actionLabel: 'Add for this day',
+                  onAction: () =>
+                      openTransactionForm(context, initialDate: selectedDay),
+                )
+              else if (remainingForMonth.isEmpty)
                 EmptyState(
                   icon: Icons.receipt_long_rounded,
                   title: 'No transactions this month',
@@ -203,31 +267,34 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                 ),
                 const SizedBox(height: 6),
                 for (final group in groups.entries) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(2, 10, 2, 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            formatDateHeading(
-                              group.key,
-                              today: controller.today,
-                            ),
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
+                  if (selectedDay == null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(2, 10, 2, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              formatDateHeading(
+                                group.key,
+                                today: controller.today,
+                              ),
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
-                        ),
-                        Text(
-                          '${group.value.length} '
-                          '${group.value.length == 1 ? 'entry' : 'entries'}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
+                          Text(
+                            '${group.value.length} '
+                            '${group.value.length == 1 ? 'entry' : 'entries'}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
+                        ],
+                      ),
+                    )
+                  else
+                    const SizedBox(height: 6),
                   Card(
                     child: Column(
                       children: [
@@ -250,6 +317,75 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
               ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSelectedDaySummary(
+    BuildContext context, {
+    required DateTime day,
+    required DayActivity? activity,
+  }) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final count = activity?.transactionCount ?? 0;
+    final expense = activity?.expenseCentavos ?? 0;
+    final income = activity?.incomeCentavos ?? 0;
+    final details = <String>[
+      '$count ${count == 1 ? 'entry' : 'entries'}',
+      if (expense > 0) '${formatPesos(expense)} spent',
+      if (income > 0) '${formatPesos(income)} received',
+    ].join(' · ');
+
+    return Card(
+      key: const Key('selected-day-summary'),
+      color: scheme.primaryContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: scheme.primary.withValues(alpha: 0.25)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 8, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    formatWeekdayDate(day),
+                    key: const Key('selected-day-title'),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: scheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  key: const Key('show-all-days-button'),
+                  onPressed: _clearSelectedDay,
+                  style: TextButton.styleFrom(
+                    foregroundColor: scheme.onPrimaryContainer,
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  child: const Text('Show all days'),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Text(
+                details,
+                key: const Key('selected-day-details'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onPrimaryContainer.withValues(alpha: 0.85),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

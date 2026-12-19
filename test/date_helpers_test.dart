@@ -50,6 +50,8 @@ void main() {
     test('formats month, full date, and short dates', () {
       final date = DateTime(2026, 12, 18);
       expect(formatMonthYear(DateTime(2026, 12)), 'December 2026');
+      expect(formatWeekdayDate(date), 'Friday, Dec 18, 2026');
+      expect(formatMonthDay(date), 'December 18');
       expect(formatFullDate(date), 'December 18, 2026');
       expect(formatShortDate(date, today: DateTime(2026, 12, 18)), 'Dec 18');
       expect(

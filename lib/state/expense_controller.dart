@@ -142,6 +142,44 @@ class ExpenseController extends ChangeNotifier {
     return List.unmodifiable(filtered);
   }
 
+  /// Per-day totals for every day in [month] that has at least one
+  /// transaction.
+  ///
+  /// Keys are date-only values (the time of day is stripped).
+  Map<DateTime, DayActivity> dailyActivityForMonth(DateTime month) {
+    final countByDay = <DateTime, int>{};
+    final expenseByDay = <DateTime, int>{};
+    final incomeByDay = <DateTime, int>{};
+
+    for (final item in _transactions) {
+      if (!isSameMonth(item.date, month)) continue;
+      final day = dateOnly(item.date);
+      countByDay.update(day, (value) => value + 1, ifAbsent: () => 1);
+      if (item.type == TransactionType.income) {
+        incomeByDay.update(
+          day,
+          (value) => value + item.amountCentavos,
+          ifAbsent: () => item.amountCentavos,
+        );
+      } else {
+        expenseByDay.update(
+          day,
+          (value) => value + item.amountCentavos,
+          ifAbsent: () => item.amountCentavos,
+        );
+      }
+    }
+
+    return Map.unmodifiable({
+      for (final entry in countByDay.entries)
+        entry.key: DayActivity(
+          transactionCount: entry.value,
+          expenseCentavos: expenseByDay[entry.key] ?? 0,
+          incomeCentavos: incomeByDay[entry.key] ?? 0,
+        ),
+    });
+  }
+
   /// Income, expenses, and balance for [month].
   MonthlySummary summaryForMonth(DateTime month) {
     var income = 0;

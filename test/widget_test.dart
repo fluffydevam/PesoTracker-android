@@ -52,6 +52,52 @@ Future<void> tapSaveTransaction(WidgetTester tester) async {
   await tapWhenVisible(tester, find.text('Save transaction'));
 }
 
+Future<void> tapCalendarDay(WidgetTester tester, String dateKey) async {
+  final cell = find.byKey(ValueKey('calendar-day-$dateKey'));
+  await tester.ensureVisible(cell);
+  await tester.pumpAndSettle();
+  await tester.tap(cell);
+  await tester.pumpAndSettle();
+}
+
+/// Fixture with three transactions on Dec 18 and one on Dec 17, 2026.
+FakeTransactionRepository calendarRepository() {
+  return FakeTransactionRepository(
+    transactions: [
+      makeTransaction(
+        id: 't1',
+        amountCentavos: 25050,
+        categoryId: 'expense_food',
+        note: 'Lunch with team',
+        createdAt: DateTime(2026, 12, 18, 9),
+      ),
+      makeTransaction(
+        id: 't2',
+        amountCentavos: 5000,
+        categoryId: 'expense_transport',
+        note: 'Jeepney fare',
+        createdAt: DateTime(2026, 12, 18, 9, 5),
+      ),
+      makeTransaction(
+        id: 't3',
+        type: TransactionType.income,
+        amountCentavos: 500000,
+        categoryId: 'income_salary',
+        note: 'December pay',
+        createdAt: DateTime(2026, 12, 18, 9, 10),
+      ),
+      makeTransaction(
+        id: 't4',
+        amountCentavos: 120000,
+        categoryId: 'expense_groceries',
+        note: 'Weekly market',
+        date: DateTime(2026, 12, 17),
+        createdAt: DateTime(2026, 12, 17, 18),
+      ),
+    ],
+  );
+}
+
 void main() {
   testWidgets('shows an empty month and adds an expense after validation', (
     tester,
@@ -684,5 +730,318 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Dec 18 · Jeepney'), findsOneWidget);
+  });
+
+  testWidgets(
+    'calendar highlights transaction days and narrows the list to a selected day',
+    (tester) async {
+      await pumpPesoTrack(tester, repository: calendarRepository());
+      await goToTab(tester, 'Transactions');
+
+      expect(find.byKey(const Key('transactions-calendar')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('calendar-activity-2026-12-18')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('calendar-activity-2026-12-17')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('calendar-activity-2026-12-16')),
+        findsNothing,
+      );
+      expect(find.byKey(const Key('selected-day-summary')), findsNothing);
+
+      await tapCalendarDay(tester, '2026-12-18');
+
+      expect(find.byKey(const Key('selected-day-summary')), findsOneWidget);
+      expect(find.text('Friday, Dec 18, 2026'), findsOneWidget);
+      expect(
+        find.text('3 entries · ₱300.50 spent · ₱5,000.00 received'),
+        findsOneWidget,
+      );
+      expect(find.text('3 transactions'), findsOneWidget);
+      expect(find.text('Today'), findsNothing);
+      expect(find.byKey(const ValueKey('transaction-tile-t1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('transaction-tile-t2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('transaction-tile-t3')), findsOneWidget);
+      expect(find.byKey(const ValueKey('transaction-tile-t4')), findsNothing);
+
+      // Tapping the selected day again returns to the whole month.
+      await tapCalendarDay(tester, '2026-12-18');
+      expect(find.byKey(const Key('selected-day-summary')), findsNothing);
+      expect(find.text('4 transactions'), findsOneWidget);
+      expect(find.byKey(const ValueKey('transaction-tile-t4')), findsOneWidget);
+      expect(find.text('Today'), findsOneWidget);
+    },
+  );
+
+  testWidgets('calendar disables future dates', (tester) async {
+    await pumpPesoTrack(tester, repository: calendarRepository());
+    await goToTab(tester, 'Transactions');
+
+    final todayCell = tester.widget<InkWell>(
+      find.byKey(const ValueKey('calendar-day-2026-12-18')),
+    );
+    final pastCell = tester.widget<InkWell>(
+      find.byKey(const ValueKey('calendar-day-2026-12-17')),
+    );
+    final futureCell = tester.widget<InkWell>(
+      find.byKey(const ValueKey('calendar-day-2026-12-19')),
+    );
+    expect(todayCell.onTap, isNotNull);
+    expect(pastCell.onTap, isNotNull);
+    expect(futureCell.onTap, isNull);
+
+    await tester.tap(find.byKey(const ValueKey('calendar-day-2026-12-19')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('selected-day-summary')), findsNothing);
+    expect(find.textContaining('No transactions on'), findsNothing);
+  });
+
+  testWidgets('opens an empty past day and pre-dates a transaction for it', (
+    tester,
+  ) async {
+    final repository = FakeTransactionRepository();
+    final harness = await pumpPesoTrack(tester, repository: repository);
+    await goToTab(tester, 'Transactions');
+
+    expect(find.text('No transactions this month'), findsOneWidget);
+    await tapCalendarDay(tester, '2026-12-15');
+
+    expect(find.text('Tuesday, Dec 15, 2026'), findsOneWidget);
+    expect(find.text('0 entries'), findsOneWidget);
+    expect(find.text('No transactions on December 15'), findsOneWidget);
+    expect(find.text('Add for this day'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Add for this day'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add for this day'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add transaction'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('date-field')))
+          .controller
+          ?.text,
+      'December 15, 2026',
+    );
+
+    await tester.enterText(find.byKey(const Key('amount-field')), '320');
+    await selectCategory(tester, 'Food & Dining');
+    await tester.enterText(find.byKey(const Key('note-field')), 'Merienda');
+    await tapSaveTransaction(tester);
+
+    expect(find.text('Transaction saved'), findsOneWidget);
+    expect(find.text('Tuesday, Dec 15, 2026'), findsOneWidget);
+    expect(find.text('1 entry · ₱320.00 spent'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('calendar-activity-2026-12-15')),
+      findsOneWidget,
+    );
+    expect(find.text('Merienda'), findsOneWidget);
+    expect(find.byType(TransactionTile), findsOneWidget);
+    expect(find.text('No transactions this month'), findsNothing);
+
+    final saved = harness.repository.snapshot.transactions.single;
+    expect(saved.date, DateTime(2026, 12, 15));
+    expect(saved.amountCentavos, 32000);
+    expect(
+      harness.controller
+          .dailyActivityForMonth(DateTime(2026, 12))[DateTime(2026, 12, 15)]
+          ?.transactionCount,
+      1,
+    );
+  });
+
+  testWidgets(
+    'combines the selected day with search and filters, clearing them independently',
+    (tester) async {
+      await pumpPesoTrack(tester, repository: calendarRepository());
+      await goToTab(tester, 'Transactions');
+
+      await tapCalendarDay(tester, '2026-12-18');
+      expect(find.text('3 transactions'), findsOneWidget);
+
+      await tapWhenVisible(tester, find.widgetWithText(ChoiceChip, 'Income'));
+      expect(find.text('1 transaction'), findsOneWidget);
+      expect(find.byKey(const ValueKey('transaction-tile-t3')), findsOneWidget);
+      expect(find.byKey(const ValueKey('transaction-tile-t1')), findsNothing);
+      // Highlights still reflect every transaction in the month.
+      expect(
+        find.byKey(const ValueKey('calendar-activity-2026-12-17')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('3 entries · ₱300.50 spent · ₱5,000.00 received'),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('transactions-search-field')),
+        'lunch',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('No matching transactions'), findsOneWidget);
+      expect(
+        find.text('3 entries · ₱300.50 spent · ₱5,000.00 received'),
+        findsOneWidget,
+      );
+
+      await tapWhenVisible(tester, find.text('Clear filters'));
+      expect(find.text('3 transactions'), findsOneWidget);
+      expect(find.text('Friday, Dec 18, 2026'), findsOneWidget);
+      expect(find.byKey(const ValueKey('transaction-tile-t1')), findsOneWidget);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'All'))
+            .selected,
+        isTrue,
+      );
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const Key('transactions-search-field')),
+            )
+            .controller
+            ?.text,
+        '',
+      );
+
+      await tapWhenVisible(tester, find.text('Show all days'));
+      expect(find.byKey(const Key('selected-day-summary')), findsNothing);
+      expect(find.text('4 transactions'), findsOneWidget);
+      expect(find.byKey(const ValueKey('transaction-tile-t4')), findsOneWidget);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'All'))
+            .selected,
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    'keeps the selected day across tabs and resets it on month change',
+    (tester) async {
+      final repository = FakeTransactionRepository(
+        transactions: [
+          makeTransaction(
+            id: 'dec17',
+            amountCentavos: 120000,
+            categoryId: 'expense_groceries',
+            note: 'Weekly market',
+            date: DateTime(2026, 12, 17),
+            createdAt: DateTime(2026, 12, 17, 18),
+          ),
+          makeTransaction(
+            id: 'nov20',
+            amountCentavos: 70000,
+            categoryId: 'expense_food',
+            note: 'November dinner',
+            date: DateTime(2026, 11, 20),
+            createdAt: DateTime(2026, 11, 20, 19),
+          ),
+        ],
+      );
+      await pumpPesoTrack(tester, repository: repository);
+      await goToTab(tester, 'Transactions');
+
+      await tapCalendarDay(tester, '2026-12-17');
+      expect(find.text('Thursday, Dec 17, 2026'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('calendar-activity-2026-12-17')),
+        findsOneWidget,
+      );
+
+      await goToTab(tester, 'Overview');
+      await goToTab(tester, 'Transactions');
+      expect(find.text('Thursday, Dec 17, 2026'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('transaction-tile-dec17')),
+        findsOneWidget,
+      );
+
+      await tapWhenVisible(tester, find.byTooltip('Previous month'));
+
+      expect(find.text('November 2026'), findsOneWidget);
+      expect(find.byKey(const Key('selected-day-summary')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('transaction-tile-dec17')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('transaction-tile-nov20')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('calendar-activity-2026-11-20')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('calendar-activity-2026-12-17')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('calendar-day-2026-12-17')),
+        findsNothing,
+      );
+      expect(find.text('1 transaction'), findsOneWidget);
+    },
+  );
+
+  testWidgets('keeps the selected day through swipe-delete and Undo', (
+    tester,
+  ) async {
+    final harness = await pumpPesoTrack(
+      tester,
+      repository: calendarRepository(),
+    );
+    await goToTab(tester, 'Transactions');
+
+    await tapCalendarDay(tester, '2026-12-17');
+    expect(find.text('Thursday, Dec 17, 2026'), findsOneWidget);
+    expect(find.text('1 entry · ₱1,200.00 spent'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('calendar-activity-2026-12-17')),
+      findsOneWidget,
+    );
+
+    final dismissible = find.byKey(const ValueKey('transaction-dismiss-t4'));
+    await tester.ensureVisible(dismissible);
+    await tester.pumpAndSettle();
+    await tester.drag(dismissible, const Offset(-600, 0));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Transaction deleted'), findsOneWidget);
+    expect(find.text('Thursday, Dec 17, 2026'), findsOneWidget);
+    expect(find.text('0 entries'), findsOneWidget);
+    expect(find.text('No transactions on December 17'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('calendar-activity-2026-12-17')),
+      findsNothing,
+    );
+    expect(
+      harness.repository.snapshot.transactions.map((item) => item.id),
+      isNot(contains('t4')),
+    );
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Transaction restored'), findsOneWidget);
+    expect(find.text('Thursday, Dec 17, 2026'), findsOneWidget);
+    expect(find.text('1 entry · ₱1,200.00 spent'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('calendar-activity-2026-12-17')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('transaction-tile-t4')), findsOneWidget);
+    expect(
+      harness.repository.snapshot.transactions.map((item) => item.id),
+      contains('t4'),
+    );
   });
 }
